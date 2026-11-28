@@ -1,17 +1,13 @@
 # respire-resources
 
-**Single Source of Truth (SSOT) for Respire**: centralized home for cross-component OpenSpec specifications, machine-readable contracts (OpenAPI 3.1 + Core ABI), high-fidelity HTML prototypes, language-agnostic E2E test suites, and multi-agent engineering governance.
-
-> **Agent-Agnostic Cold Start**: ANY AI Agent or contributor starts with **[openspec/AGENT_EXECUTION_GUIDE.md](openspec/AGENT_EXECUTION_GUIDE.md)**, **[openspec/FEATURE_LIFECYCLE.md](openspec/FEATURE_LIFECYCLE.md)**, and **[process/roles/oneline.md](process/roles/oneline.md)**. Task claiming (`next`) and PR review discovery (`review-next`) run deterministically via `process/scripts/respire-process.mjs`.
+> [!IMPORTANT]
+> **Archived and read-only.** The `risense-ai/respire-resources` repository was consolidated into the [Respire monorepo](https://github.com/risense-ai/respire) in [PR #133](https://github.com/risense-ai/respire/pull/133).
+>
+> Active OpenSpec specs and changes (`openspec/`), OpenAPI 3.1 contracts (`contracts/`), UI prototypes (`prototypes/`), E2E scenarios (`test-cases/`), process tooling (`process/`), and `LESSONS.md` now live at the root of the monorepo. Closed M1–M6 cards in this repository remain read-only archive records.
 
 ---
 
-## Two-Repository Open-Source Topology
-
-| Repository | GitHub | Visibility | Responsibilities & Hard Boundaries |
-| --- | --- | --- | --- |
-| **`respire-resources`** (this repo) | `risense-ai/respire-resources` | Public | OpenSpec specs, OpenAPI 3.1 / Core ABI contracts, HTML prototypes, E2E suites, role playbooks, and orchestration scripts |
-| **`respire`** (open-source Monorepo) | `risense-ai/respire` | Public | Hosts `apps/core`, `apps/runtime`, `apps/cli`, `apps/client2`, and generated `packages/runtime-sdk-*` with isolated manifests and path-filtered CI |
+## Licensing
 
 > **Transition & Licensing Note**: Both `risense-ai/respire-resources` and `risense-ai/respire` (`apps/core`, `apps/runtime`, `apps/cli`, `apps/client2`) are published publicly under **Respire Noncommercial License 1.0** ([LICENSE](LICENSE); commercial terms in [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)), preserving third-party dependency licenses/notices. Audited Core source is published openly inside `risense-ai/respire/apps/core/`, while legacy `risense-ai/respire-core` remains a private historical archive. Historical repositories (`respire-runtime`, `respire-cli`, `respire-client2`) freeze source writes once imported in `003` and act solely as legacy release/NPM distribution mirrors; `risense-ai/respire-back` holds the earlier archived snapshot.
 
@@ -23,7 +19,7 @@ All documentation, specifications, source code, comments, scripts, workflows, co
 
 ---
 
-## Navigation
+## Archive Navigation
 
 - **[openspec/AGENT_EXECUTION_GUIDE.md](openspec/AGENT_EXECUTION_GUIDE.md)** — Cold-start 6-step Agent execution protocol & dispatch prompts
 - **[openspec/FEATURE_LIFECYCLE.md](openspec/FEATURE_LIFECYCLE.md)** — Day-2 workflow & recipes for Client2 UI, CLI/TUI, and new Runtime models
@@ -41,7 +37,7 @@ All documentation, specifications, source code, comments, scripts, workflows, co
 - **[prototypes/](prototypes/README.md)** — High-fidelity HTML prototypes, [PR UI Preview Spec](prototypes/UI_PREVIEW_SPEC.md), tokens, and Mock Runtime
 - **[test-cases/](test-cases/README.md)** — Black-box E2E scenarios & [E2E Acceptance Architecture](test-cases/DESIGN.md)
 - **[process/](process/README.md)** — [One-line role prompts](process/roles/oneline.md), [Role playbooks](process/roles/README.md), [CI & Quality Gates](process/CI_AND_QUALITY_GATES.md), templates, and scripts
-- **[AGENTS.md](AGENTS.md)** & **[LESSONS.md](LESSONS.md)** — Global AI engineering constitution and lessons ledger
+- **[AGENTS.md](AGENTS.md)** & **[LESSONS.md](LESSONS.md)** — Engineering constitution and lessons ledger
 
 ---
 
