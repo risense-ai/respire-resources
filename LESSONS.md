@@ -52,3 +52,9 @@
 - **Observation**: The private Core template and pre-publication audit merged after a `CONDITIONAL` Verifier verdict. The remaining template-path limitation applied only to the private archive.
 - **Practice**: Keep audit and publication evidence separate. Preserve third-party notices, keep legacy Core private, and use the published noncommercial license only for the new public repositories.
 - **Status**: [CARD-002](https://github.com/risense-ai/respire-resources/issues/2) is closed. This records one governance lesson, not a new automated gate.
+
+### L-008: In-Flow Status Banners and Hidden Quantization Selection Causing Jitter and Switch Failures
+
+- **Symptom**: Status banners shift controls, and hidden variant selection can enable the wrong weights or fail a switch.
+- **Practice**: Float notices, reserve space for variant options, and pass the selected variant through download, probe, and enable.
+- **Status**: OpenSpec `007` proposes the layout and model lifecycle changes.

@@ -127,7 +127,7 @@ On 2026-11-25, the focused readiness regression first failed with
 - `node --test prototypes/mock-api/parity.test.mjs prototypes/mock-api/behavior.test.mjs prototypes/mock-api/gallery.test.mjs`:
   64 passed, zero failures or skips, including typed SSE checks.
 - `node test-cases/runner.mjs --mock --verify`:
-  `passed=5 skipped=2 failures=0 preflight=false`; compiled legacy cases are
+  `passed=6 skipped=2 failures=0 preflight=false`; compiled legacy cases are
   optional in mock mode and supply no native acceptance evidence.
 - `node process/scripts/validate-openspec.mjs` and `git diff --check`: passed.
 - `node --test test-cases/plugin-rpc/windows-junction.test.mjs`: failed before

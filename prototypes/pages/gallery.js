@@ -90,6 +90,7 @@ for (const scenario of RespireFixture.scenarios) el("scenario").add(new Option(s
 for (const a of document.querySelectorAll("article a")) a.href = scenarioURL(a.href);
 
 let root = document.querySelector("main");
+root.querySelector("#notice").insertAdjacentHTML("afterend",'<button type="button" class="secondary" id="notice-dismiss" data-notice-dismiss="" aria-label="Dismiss notice">&times;</button>');
 const template = root.cloneNode(true);
 let generation, lifetime, checking, latestProbe, screenReady;
 function refreshScope(force = false) {
@@ -125,6 +126,7 @@ function setNotice(root,message,error = false) {
 function mount(scope,root,signal) {
   const el = id => root.querySelector("#"+id);
   const notice = (message,error) => setNotice(root,message,error);
+  el("notice-dismiss").addEventListener("click",()=>notice(""));
   const scopeHeaders = {"x-preview-scope":String(scope.generation)};
   async function run(fn, check = true) {
     try {

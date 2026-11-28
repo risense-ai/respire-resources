@@ -33,13 +33,14 @@ if (compiled) {
   assert(manifest.errorSelector?.trim(), "Supply the application error notice selector");
 }
 const mode = compiled ? "COMPILED CLIENT2 WEBUI + MOCK RUNTIME" : "MOCK RENDER";
+const compact = {width: 800, height: 600};
 const loaded = {
   wizard: ["#results", "Ready to create a local profile."],
   overview: ["#results details", null], workspace: ["#results details", null],
   recall: ["#results details", null], quickpanel: ["#results details", null],
   diary: ["#results small", "Saved journal entry"],
   organize: ["#results", "Preview the proposed moves"],
-  models: ["#results .row .pill", "Active"], storage: ["#results .row .pill", "Active"],
+  models: ["#active-model", "granite-311m-r2"], storage: ["#results .row .pill", "Active"],
   "session-import": ["#results input:checked", null], stats: ["#results meter", null],
   accounts: ["#spaces .row", null], grants: ["#results", "Enable the synthetic owner session"],
   "space-members": ["#results .row", null], injection: ["#results", ".github/copilot-instructions.md"],
@@ -159,11 +160,75 @@ for (const name of Object.keys(screens.en)) {
     const errors = await open(page, name, info.project.name);
     const initial = await page.evaluate(measureLayout);
     expect(initial.issues).toEqual([]);
-    if (name !== "quickpanel") {
+    if (name !== "quickpanel" || !compiled) {
+      if (name === "quickpanel") {
+        await page.setViewportSize(viewports.desktop);
+        expect((await page.evaluate(measureLayout)).issues).toEqual([]);
+      }
       await page.setViewportSize(viewports.desktopSmall);
       const small = await page.evaluate(measureLayout);
       expect(small.issues).toEqual([]);
-      expect(small.fontSize).toBeLessThan(initial.fontSize);
+      if (name !== "quickpanel") expect(small.fontSize).toBeLessThan(initial.fontSize);
+    }
+    if (!compiled) {
+      for (const viewport of [viewports.desktop, viewports.desktopSmall, compact]) {
+        await page.setViewportSize(viewport);
+        expect((await page.evaluate(measureLayout)).issues).toEqual([]);
+        const shifts = await page.evaluate(() => {
+          const main = document.querySelector("main");
+          return [...main.querySelectorAll("#results, #audit, #suggestions, #spaces")].map(list => {
+            const card = list.closest("article");
+            const geometry = () => [list.offsetHeight, card.offsetHeight, main.offsetHeight, main.scrollHeight];
+            const children = [...list.childNodes];
+            list.replaceChildren();
+            const empty = geometry();
+            list.append(...Array.from({length: 40}, () => {
+              const row = document.createElement("div");
+              row.className = "row";
+              row.textContent = "Layout fixture entry";
+              return row;
+            }));
+            const shift = geometry().map((height, index) => height - empty[index]);
+            list.replaceChildren(...children);
+            return {id: list.id, shift};
+          });
+        });
+        for (const {id, shift} of shifts) expect(shift, `${name} #${id} at ${viewport.width}x${viewport.height}`).toEqual([0, 0, 0, 0]);
+      }
+      if (name === "overview") {
+        await expect(page.locator("#index-state")).toHaveText("Ready");
+        await expect(page.locator("#index-coverage")).toHaveText("1000 / 1000 indexed (100%)");
+        await expect(page.getByRole("progressbar", {name: "Index coverage"})).toHaveJSProperty("value", 100);
+        await expect(page.locator("#model-status")).toHaveText("granite-311m-r2 \u00b7 quint8_avx2 \u00b7 cpu");
+      }
+      if (name === "accounts") {
+        const geometry = () => page.evaluate(() => {
+          const spaces = document.querySelector("#spaces");
+          const main = document.querySelector("main");
+          return [spaces.closest("article").offsetHeight, main.offsetHeight, main.scrollHeight];
+        });
+        const initialGeometry = await geometry();
+        const count = await page.locator("#spaces .row").count();
+        for (let index = 0; index < 7; index++) {
+          await page.locator("#space-name").fill(`Layout space ${index}`);
+          await page.locator("#create").click();
+          await expect(page.locator("#spaces .row")).toHaveCount(count + index + 1);
+        }
+        expect(await geometry()).toEqual(initialGeometry);
+        expect(await page.locator("#spaces").evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
+
+        await page.locator("#sync").click();
+        const notice = page.locator("#notice");
+        await expect(notice).toHaveText(/Synthetic sync completed/);
+        const toast = await notice.boundingBox();
+        expect(toast.y).toBeLessThan(30);
+        expect(compact.width - toast.x - toast.width).toBeLessThan(40);
+        expect(await geometry()).toEqual(initialGeometry);
+        await page.getByRole("button", {name: "Dismiss notice"}).click();
+        await expect(page.locator("#notice-dismiss")).toHaveAttribute("data-notice-dismiss", "");
+        await expect(notice).toBeHidden();
+        expect(await geometry()).toEqual(initialGeometry);
+      }
     }
     expect(errors).toEqual([]);
     await expect(page.locator(compiled ? manifest.errorSelector : "#notice[data-error]")).toHaveCount(0);
@@ -189,6 +254,9 @@ test("MOCK RENDER model progress reconciles after SSE cancellation", async ({pag
     const cancel = page.getByRole("button", {name: /cancel/i});
     const state = page.locator("#op-state");
     await expect(state).toHaveText("model download / running / 0%");
+    await expect(page.locator("#op-target")).toHaveText("granite-97m-r2 / quint8_avx2 / cpu");
+    await expect(page.locator("#pipeline-steps li")).toHaveText(["Prepare", "Download", "Verify", "Ready"]);
+    await expect(page.locator("#pipeline-steps [aria-current=step]")).toHaveText("Prepare");
     await expect(cancel).toBeVisible();
     await expect(cancel).toBeEnabled();
     const [response] = await Promise.all([
@@ -199,7 +267,7 @@ test("MOCK RENDER model progress reconciles after SSE cancellation", async ({pag
     expect(response.status()).toBe(202);
     expect(await response.json()).toMatchObject({operation_id: "op-1", state: "cancelled"});
     await expect(state).toHaveText("model download / cancelled / 0%");
-    await expect(page.getByRole("status")).toContainText(/cancelled/i);
+    await expect(page.locator("#notice")).toContainText(/cancelled/i);
     await expect(cancel).toBeDisabled();
     await expect(page.locator("#notice[data-error]")).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -211,10 +279,21 @@ test("MOCK RENDER model progress reconciles after SSE cancellation", async ({pag
 test("MOCK RENDER model selection reconciles after SSE completion", async ({page}, info) => {
   test.skip(Boolean(compiled), "Gallery controls belong to Mock Render");
   const errors = await open(page, "models", info.project.name, "rich-1k");
-  const archive = page.locator("#results .row").filter({hasText: "Archive Small"});
-  await archive.getByRole("button", {name: "Activate"}).click();
-  await expect(page.getByRole("status")).toContainText("Operation completed.");
-  await expect(archive.locator(".pill")).toHaveText("Active");
+  await page.setViewportSize(compact);
+  await page.locator("#results").getByRole("button", {name: /BGE-M3/}).click();
+  await page.locator("#variants [data-id=q4f16]").click();
+  const geometry = () => page.evaluate(() => [document.querySelector(".twin-cards").offsetHeight,
+    document.querySelector("main").offsetHeight, document.querySelector("main").scrollHeight]);
+  const initialGeometry = await geometry();
+  await page.getByRole("button", {name: "Enable", exact: true}).click();
+  await expect(page.locator("#op-state")).toContainText("model switch / running");
+  await expect(page.locator("#op-target")).toHaveText("m3 / q4f16 / cpu");
+  await expect(page.locator("#pipeline-steps li")).toHaveText(["Verify", "Probe", "Shadow Index", "Switch"]);
+  await page.waitForFunction(() => document.querySelector("#pipeline-steps [aria-current=step]")?.textContent === "Shadow Index");
+  expect(await geometry()).toEqual(initialGeometry);
+  await expect(page.locator("#notice")).toContainText("Operation completed.");
+  await expect(page.locator("#active-model")).toHaveText("m3 \u00b7 q4f16 \u00b7 cpu");
+  await expect(page.locator("#variants [data-id=q4f16]")).toContainText("Active");
   await expect(page.locator("#notice[data-error]")).toHaveCount(0);
   expect(errors).toEqual([]);
 });

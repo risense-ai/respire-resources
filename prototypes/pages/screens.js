@@ -1,53 +1,200 @@
 "use strict";
-async function modelsOrStorage(health,{el,notice,run,api,bind,result,stream}) {
-  const modelPage = page === "models";
-  const capable = flag => health.capabilities.includes(flag);
-  if (!capable("model.catalog.v2")) throw new Error("Model catalog is unavailable.");
-  const button = (action,label,id) => '<button class="secondary" data-action="'+action+'" data-id="'+html(id)+'">'+label+'</button>';
-  let operation;
-  async function monitor(id) {
-    operation = id;
-    el("operation").hidden = false;
-    const end = await stream(id,status=>{
-      el("operation").querySelector("progress").value = status.progress_percent;
-      el("op-state").textContent = status.kind.replaceAll("_"," ")+" / "+status.state+" / "+status.progress_percent+"%";
-      el("cancel").disabled = status.state !== "running";
-    });
-    notice(end.error?.detail ?? "Operation "+end.state+".",!!end.error);
-    operation = null;
-    await draw();
-  }
+async function storageModels({el,notice,run,api,result}) {
   async function draw() {
     const [catalog,library] = await Promise.all([api("/v1/models/catalog"),api("/preview/library")]);
-    result(rows(catalog.models.filter(m=>modelPage || library.installed.includes(m.id)).map(m=>{
+    result(rows(catalog.models.filter(m=>library.installed.includes(m.id)).map(m=>{
       const active = m.id === catalog.active_model_id;
-      const local = library.installed.includes(m.id);
-      let actions = "";
-      if (local && !active) {
-        if (modelPage && capable("sse.operations.v1")) actions += button("switch","Activate",m.id);
-        actions += button("uninstall","Uninstall",m.id);
-      } else if (!local && capable("model.managed_download") && capable("sse.operations.v1")) actions += button("downloads","Download",m.id);
-      return '<div><strong>'+html(m.display_name)+'</strong><p>'+m.engines.map(e=>html(e.engine.toUpperCase()+(e.available ? " ready" : " unavailable"))).join(" / ")+'</p></div><div class="actions"><span class="pill">'+(active ? "Active" : local ? "Installed" : "Available")+'</span>'+actions+'</div>';
+      const actions = active ? "" : '<button class="secondary" data-id="'+html(m.id)+'">Uninstall</button>';
+      return '<div><strong>'+html(m.display_name)+'</strong><p>'+m.engines.map(e=>html(e.engine.toUpperCase()+(e.available ? " ready" : " unavailable"))).join(" / ")+'</p></div><div class="actions"><span class="pill">'+(active ? "Active" : "Installed")+'</span>'+actions+'</div>';
     })));
-    return library;
   }
   el("results").addEventListener("click",event=>run(async()=>{
     const btn = event.target.closest("button");
     if (!btn) return;
-    const {action,id} = btn.dataset;
-    if (action === "uninstall") {
-      await api("/preview/uninstall","POST",{model_id:id});
-      notice("Model removed. Runtime remains online.");
-      await draw();
-    } else {
-      const op = await api("/v1/models/"+action,"POST",{model_id:id,engine:"cpu"});
-      await monitor(op.operation_id);
-    }
+    await api("/preview/uninstall","POST",{model_id:btn.dataset.id});
+    notice("Model removed. Runtime remains online.");
+    await draw();
   }));
-  if (modelPage) bind("cancel",()=>api("/v1/operations/"+operation,"DELETE"));
-  const library = await draw();
-  const current = library.operations.find(op=>op.state === "running" && op.kind.startsWith("model_"));
-  if (modelPage && current) await monitor(current.operation_id);
+  return draw();
+}
+
+const modelSummary = catalog => [catalog.active_model_id,catalog.active_variant,catalog.active_engine].filter(Boolean).join(" \u00b7 ");
+const indexCoverage = status => status ? `${status.indexed_count} / ${status.memory_count} indexed` : "No active space";
+const mirrorAliases = {"hf-mirror":"https://hf-mirror.com",huggingface:"https://huggingface.co"};
+const mirrorPresets = ["auto",...Object.values(mirrorAliases),"https://hf-mirror.net"];
+
+async function modelScreen(health,{el,notice,run,api,bind,result,stream,scope}) {
+  const capable = flag => health.capabilities.includes(flag);
+  let catalog, families, modelID, variantID, operation, snapshot;
+  let starting = false;
+  const activity = [];
+  const selectedModel = () => families.find(model=>model.id === modelID);
+  const selection = () => ({model_id:modelID,variant:variantID,engine:el("engine").value});
+  const card = (id,label,detail,selected) => `<button class="secondary" data-id="${html(id)}" aria-pressed="${selected}"><strong>${html(label)}</strong><small>${html(detail)}</small></button>`;
+  function draw() {
+    result(families.map(model=>{
+      const specs = [
+        Number.isFinite(model.dimensions) ? `${model.dimensions} dims` : null,
+        Number.isFinite(model.max_tokens) ? `${model.max_tokens.toLocaleString("en-US")} tokens` : null,
+      ].filter(Boolean).join(" / ");
+      return card(model.id,model.display_name,specs || "Legacy model",model.id === modelID);
+    }).join(""));
+    const variants = selectedModel()?.variants ?? [];
+    el("variants").innerHTML = variants.map(variant=>{
+      const state = variant.active ? "Active" : variant.installed ? "Installed" : "Available";
+      const bytes = variant.total_size_bytes ?? variant.size_bytes;
+      const size = bytes === undefined ? "" : `${(bytes / 1e6).toFixed(1)} MB / `;
+      return card(variant.id,variant.id,`${size}${state}${variant.recommended ? " / Default" : ""}`,variant.id === variantID);
+    }).join("");
+    const variant = variants.find(entry=>entry.id === variantID);
+    const canStream = variant && capable("sse.operations.v1") && !starting && !operation;
+    el("download").disabled = !canStream || !capable("model.managed_download") || variant.installed;
+    el("enable").disabled = !canStream || !variant.installed || (variant.active && el("engine").value === catalog.active_engine);
+    el("probe").disabled = !variant?.installed;
+    el("delete-weight").disabled = !variant?.installed || variant.active;
+  }
+  function showPipeline() {
+    const {assets,operations,inference} = snapshot;
+    const running = operations.filter(status=>status.state === "running").length;
+    const verified = families.flatMap(model=>model.variants).find(variant=>variant.active)?.verified;
+    el("pipeline-state").textContent = `Integrity: ${verified ? "Verified" : "Unknown"} / Workers: ${running} running / Active weights: ${assets.locked ? "Locked" : "Unlocked"}`;
+    const indexing = operations.filter(status=>status.state === "running" && status.kind === "model_switch").length;
+    el("inference-queues").textContent = `Preview lanes: Foreground ${inference.foreground_queued} queued / Background ${indexing} index builds`;
+  }
+  async function refresh() {
+    const [next,assets,library,status] = await Promise.all([api("/v1/models/catalog"),api("/v1/models/active-assets"),
+      api("/preview/library"),scope.activeSpaceId ? api("/v1/status/light") : null]);
+    catalog = next;
+    families = catalog.models.filter(model=>!model.legacy).map(model=>{
+      if (Array.isArray(model.variants) && model.variants.length) return model;
+      const id = model.default_variant || "default";
+      return {...model,default_variant:id,variants:[{id,file_name:model.id,
+        installed:library.installed.includes(model.id),active:model.id === catalog.active_model_id}]};
+    });
+    const activeFamily = families.find(model=>model.id === catalog.active_model_id);
+    if (!selectedModel()) modelID = (activeFamily ?? families[0])?.id;
+    const selected = selectedModel();
+    if (!selected?.variants.some(variant=>variant.id === variantID)) {
+      variantID = selected?.variants.find(variant=>variant.active)?.id ?? selected?.default_variant ?? selected?.variants[0].id;
+    }
+    const operations = library.operations.filter(status=>status.kind.startsWith("model_"));
+    snapshot = {catalog,assets,index:status,operations,inference:library.inference};
+    const latency = library.inference.latency_ms;
+    el("inference-latency").textContent = latency ? `Preview latency: p50 ${latency.p50} ms / p95 ${latency.p95} ms` : "Preview latency: No samples";
+    el("active-model").textContent = modelSummary(catalog);
+    el("legacy-active").hidden = !!activeFamily || !catalog.active_model_id;
+    el("index-coverage").textContent = indexCoverage(status);
+    showPipeline();
+    draw();
+    return operations.find(status=>status.state === "running");
+  }
+  async function monitor(id,target) {
+    operation = id;
+    el("operation").hidden = false;
+    el("cancel").disabled = false;
+    el("op-target").textContent = target ? [target.model_id,target.variant,target.engine].join(" / ") : "Target unavailable";
+    draw();
+    try {
+      const end = await stream(id,status=>{
+        const index = snapshot.operations.findIndex(entry=>entry.operation_id === id);
+        if (index === -1) snapshot.operations.push({...status,target});
+        else snapshot.operations[index] = {...status,target};
+        showPipeline();
+        const entry = `${status.kind.replaceAll("_"," ")} / ${status.state} / ${status.progress_percent}%`;
+        el("op-progress").value = status.progress_percent;
+        const stage = Math.floor(status.progress_percent / 25);
+        const switching = status.kind === "model_switch";
+        const stages = switching ? ["Verify","Probe","Shadow Index","Switch"] : ["Prepare","Download","Verify","Ready"];
+        const steps = el("pipeline-steps");
+        steps.setAttribute("aria-label",switching ? "Shadow-switch pipeline" : "Download pipeline");
+        steps.innerHTML = stages.map((label,index)=>
+          `<li${status.state === "running" && index === stage ? ' aria-current="step"' : ""}>${label}</li>`).join("");
+        el("op-state").textContent = entry;
+        el("cancel").disabled = status.state !== "running";
+        activity.unshift(entry);
+        el("activity-log").innerHTML = activity.map(message=>`<li>${html(message)}</li>`).join("");
+      });
+      notice(end.error?.detail ?? `Operation ${end.state}.`,!!end.error);
+      const next = await refresh();
+      if (next) await monitor(next.operation_id,next.target);
+    } finally {
+      operation = null;
+      el("cancel").disabled = true;
+      draw();
+    }
+  }
+  const {model_mirror:savedMirror} = await api("/v1/host/config");
+  const mirror = Object.hasOwn(mirrorAliases,savedMirror) ? mirrorAliases[savedMirror] : savedMirror;
+  const custom = !mirrorPresets.includes(mirror);
+  el("mirror").value = custom ? "custom" : mirror;
+  el("mirror-url").value = custom ? mirror : "";
+  el("custom-mirror").hidden = !custom;
+  for (const id of ["results","variants"]) el(id).addEventListener("click",event=>{
+    const button = event.target.closest("button[data-id]");
+    if (!button) return;
+    if (id === "results") {
+      modelID = button.dataset.id;
+      variantID = selectedModel().default_variant ?? selectedModel().variants[0].id;
+    } else variantID = button.dataset.id;
+    draw();
+    el(id).querySelector(`[data-id="${button.dataset.id}"]`).focus();
+  });
+  bind("mirror",async()=>{
+    const value = el("mirror").value;
+    el("custom-mirror").hidden = value !== "custom";
+    if (value === "custom") el("mirror-url").focus();
+    else await api("/v1/host/config","PATCH",{model_mirror:value});
+  },"change");
+  function downloadMirror() {
+    const mirror = el("mirror").value;
+    if (mirror !== "custom") return mirror;
+    const url = el("mirror-url").value.trim();
+    if (!URL.canParse(url) || !["http:","https:"].includes(new URL(url).protocol)) throw new Error("Enter an HTTP or HTTPS mirror URL.");
+    return url;
+  }
+  el("custom-mirror").addEventListener("submit",event=>{
+    event.preventDefault();
+    return run(async()=>{
+      await api("/v1/host/config","PATCH",{model_mirror:downloadMirror()});
+      notice("Download mirror saved.");
+    });
+  });
+  bind("engine",draw,"change");
+  bind("cancel",()=>api("/v1/operations/"+operation,"DELETE"));
+  bind("copy-snapshot",async()=>{
+    await navigator.clipboard.writeText(JSON.stringify({...snapshot,activity},null,2));
+    notice("Snapshot copied.");
+  });
+  for (const [button,action] of [["download","downloads"],["enable","switch"]]) bind(button,async()=>{
+    if (starting || operation) return;
+    const body = selection();
+    if (action === "downloads") body.mirror = downloadMirror();
+    starting = true;
+    draw();
+    try {
+      await monitor((await api("/v1/models/"+action,"POST",body)).operation_id,body);
+    } finally {
+      starting = false;
+      draw();
+    }
+  });
+  bind("probe",async()=>{
+    const probe = await api("/v1/models/probe","POST",selection());
+    el("probe-metrics").textContent = `${probe.error?.title ?? "Inference completed"} / ${probe.provider} / Load ${probe.load_ms} ms / Inference ${probe.inference_ms} ms / ${probe.dimensions} dims / L2 ${probe.norm}`;
+    el("probe-log").textContent = probe.diagnostic_log;
+    el("probe-modal").showModal();
+  });
+  el("report-probe").href = "https://github.com/risense-ai/respire/issues/new";
+  bind("copy-probe",()=>navigator.clipboard.writeText(el("probe-log").textContent));
+  bind("delete-weight",async()=>{
+    const {model_id,variant} = selection();
+    if (!confirm(`Delete ${model_id} / ${variant} weights?`)) return;
+    await api("/v1/models/delete","POST",{model_id,variant});
+    await refresh();
+    notice("Weights deleted.");
+  });
+  const current = await refresh();
+  if (current) await monitor(current.operation_id,current.target);
 }
 async function setup(view) {
   const {el,notice,run,api,bind,result,metrics,scope,stream,authorizeOwner,ownerApi} = view;
@@ -59,6 +206,7 @@ async function setup(view) {
   const showMetrics = s => metrics({"Memories":s.memory_count,"Indexed":s.indexed_count,"Diary entries":s.diary_count});
   const input = () => el("input").value;
   if (page === "models" || page === "storage") {
+    if (!health.capabilities.includes("model.catalog.v2")) throw new Error("Model catalog is unavailable.");
     if (page === "storage") {
       let archive;
       bind("export",async()=>{
@@ -75,7 +223,7 @@ async function setup(view) {
         await stream(op.operation_id,s=>notice("Synthetic restore "+s.state+" / "+s.progress_percent+"%"));
       });
     }
-    return modelsOrStorage(health,view);
+    return page === "models" ? modelScreen(health,view) : storageModels(view);
   }
   if (page === "wizard") {
     const render = async()=>{
@@ -87,8 +235,18 @@ async function setup(view) {
     return render();
   }
   if (page === "overview") {
-    if (!scope.activeSpaceId) return result("<p>No active space. Sign in or create a demo space in Accounts.</p>");
-    showMetrics(await light());
+    const [catalog,status,lib] = await Promise.all([api("/v1/models/catalog"),
+      scope.activeSpaceId ? light() : null,scope.activeSpaceId ? library() : null]);
+    const switches = lib?.operations.filter(operation=>operation.kind === "model_switch") ?? [];
+    const running = switches.some(operation=>operation.state === "running");
+    el("index-state").textContent = running ? "Shadow Indexing" : switches.at(-1)?.state === "failed" ? "Error" : status ? "Ready" : "No active space";
+    const percent = status?.memory_count ? Math.round(100 * status.indexed_count / status.memory_count) : 0;
+    el("index-coverage").textContent = status ? `${indexCoverage(status)} (${percent}%)` : "";
+    el("index-progress").value = percent;
+    el("index-progress").hidden = !status;
+    el("model-status").textContent = status ? modelSummary(catalog) : `${modelSummary(catalog)} / No active space`;
+    if (!status) return result("<p>No active space. Sign in or create a demo space in Accounts.</p>");
+    showMetrics(status);
     return result(notes((await list()).items.slice(0,6)));
   }
   if (page === "workspace") {

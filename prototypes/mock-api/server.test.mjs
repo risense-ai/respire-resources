@@ -26,13 +26,13 @@ test("all five seeds replay identically, including cancellation and rollback",()
         assert.equal(f.tick("op-1").state,"cancelled");
       }
       const before = read("/v1/models/catalog").active_model_id;
-      const {data,status} = f.request("POST","/v1/models/switch",{model_id:"archive-small",engine:"cpu"});
+      const {data,status} = f.request("POST","/v1/models/switch",{model_id:"m3",engine:"cpu"});
       assert.equal(status,202);
       const frames = [1,2,3,4].map(()=>f.tick(data.operation_id));
       assert.deepEqual(frames.map(s=>s.progress_percent),[25,50,75,100]);
       const rollback = name === "switch-rollback-error";
       assert.equal(frames[3].state,rollback ? "failed" : "completed");
-      assert.equal(read("/v1/models/catalog").active_model_id,rollback ? before : "archive-small");
+      assert.equal(read("/v1/models/catalog").active_model_id,rollback ? before : "m3");
       assert.throws(()=>f.request("POST","/v1/models/switch",{model_id:"unknown"}),e=>e.problem.status === 400);
       return [read("/v1/health"),read("/v1/memories?limit=12"),read("/v1/host/account"),frames];
     }
@@ -69,7 +69,7 @@ test("HTTP adapter routes and SSE framing in process",async()=>{
       assert.equal(response.status,200);
       assert.match(response.text,/src="screens.js"/);
     }
-    const start = await dispatch("POST","/v1/models/switch?scenario=switch-rollback-error",{model_id:"archive-small"},auth);
+    const start = await dispatch("POST","/v1/models/switch?scenario=switch-rollback-error",{model_id:"m3"},auth);
     assert.equal(start.status,202);
     const id = JSON.parse(start.text).operation_id;
     const events = await dispatch("GET","/v1/operations/"+id+"/events?scenario=switch-rollback-error",null,auth);
@@ -80,6 +80,23 @@ test("HTTP adapter routes and SSE framing in process",async()=>{
     assert.equal(end.state,"failed");
     assert.equal(end.error.code,"model_switch_rollback");
   } finally { app.emit("close"); }
+});
+test("model deletion protects running switch targets and releases cancelled weights",async()=>{
+  const h = harness(60000);
+  const target = {model_id:"m3",variant:"q4f16"};
+  const del = body => h.call("POST","/v1/models/delete",body);
+  try {
+    const start = await h.call("POST","/v1/models/switch",target);
+    assert.equal(start.status,202);
+    for (const body of [target,{model_id:target.model_id}]) {
+      const blocked = await del(body);
+      assert.equal(blocked.status,409);
+      assert.equal(blocked.json().code,"operation_in_progress");
+    }
+    assert.equal((await del({...target,variant:"fp16"})).status,200);
+    assert.equal((await h.call("DELETE","/v1/operations/"+start.json().operation_id)).json().state,"cancelled");
+    assert.equal((await del(target)).status,200);
+  } finally { h.close(); }
 });
 test("direct operation channels expire when the preview scope changes",()=>{
   const fixture = globalThis.RespireFixture.create("multi-account");
@@ -211,16 +228,16 @@ test("deterministic loopback walkthroughs",async t=>{
   assert.equal(first.next_cursor,"2");
   assert.equal((await call("/v1/memories?limit=201")).status,400);
   const scenario = "downloading-sse";
-  assert.equal((await call("/v1/models/downloads",scenario,"POST",{model_id:"atlas-base"})).status,409);
+  assert.equal((await call("/v1/models/downloads",scenario,"POST",{model_id:"granite-97m-r2"})).status,409);
   const pending = await call("/v1/operations/op-1/events",scenario);
   const cancelled = await call("/v1/operations/op-1",scenario,"DELETE");
   assert.equal(cancelled.status,202);
   assert.equal((await cancelled.json()).state,"cancelled");
   assert.match(await pending.text(),/event: cancelled/);
   for (const [seed,action,target,expected] of [
-    ["rich-1k","downloads","atlas-base","completed"],
-    ["rich-1k","switch","atlas-base","completed"],
-    ["switch-rollback-error","switch","archive-small","failed"]
+    ["rich-1k","downloads","granite-97m-r2","completed"],
+    ["rich-1k","switch","granite-97m-r2","completed"],
+    ["switch-rollback-error","switch","m3","failed"]
   ]) {
     const start = await call("/v1/models/"+action,seed,"POST",{model_id:target,engine:"cpu"});
     assert.equal(start.status,202);
@@ -240,9 +257,9 @@ test("deterministic loopback walkthroughs",async t=>{
       assert.equal(states.at(-1).error.status,409);
     } else if (action === "switch") assert.equal(after.active_model_id,target);
   }
-  assert.equal((await call("/preview/uninstall","rich-1k","POST",{model_id:"atlas-base"})).status,409);
-  assert.equal((await call("/preview/uninstall","rich-1k","POST",{model_id:"archive-small"})).status,200);
-  assert.equal((await call("/v1/models/switch","rich-1k","POST",{model_id:"field-mini",engine:"gpu"})).status,400);
+  assert.equal((await call("/preview/uninstall","rich-1k","POST",{model_id:"granite-97m-r2"})).status,409);
+  assert.equal((await call("/preview/uninstall","rich-1k","POST",{model_id:"m3"})).status,200);
+  assert.equal((await call("/v1/models/switch","rich-1k","POST",{model_id:"granite-311m-r2",engine:"gpu"})).status,400);
   const invalid = await call("/v1/models/downloads","rich-1k","POST",{});
   assert.equal(invalid.headers.get("content-type"),"application/problem+json");
   assert.equal((await invalid.json()).code,"invalid_model");

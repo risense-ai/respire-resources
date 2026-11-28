@@ -5,13 +5,31 @@
   const stamp = date + "T09:30:00Z";
   const topics = ["Field research", "Design systems", "Reading notes", "Project decisions"];
   const notes = ["Interview synthesis", "Weekly observations", "Reference collection", "Working principles", "Follow-up questions"];
-  const models = ["Field Mini", "Atlas Base", "Archive Small"].map((display_name, i) => ({
-    id: ["field-mini", "atlas-base", "archive-small"][i], display_name, legacy: i === 2,
-    engines: [{engine: "cpu", available: true, reason: null}, {engine: "gpu", available: false, reason: "No fixture accelerator"}]
+  const engines = [
+    {engine:"cpu",available:true,reason:null},
+    {engine:"gpu",available:false,reason:"No fixture accelerator"},
+    {engine:"npu",available:false,reason:"No fixture NPU driver"}
+  ];
+  const graniteVariants = ["quint8_avx2","standard"];
+  const bgeVariants = ["quantized","q4f16","fp16","int8","uint8","q4","bnb4","fp32"];
+  const models = [
+    ["granite-311m-r2","Granite 311M R2",768,32768,graniteVariants,[313421909,1247170481]],
+    ["granite-97m-r2","Granite 97M R2",384,32768,graniteVariants,[98247878,390004608]],
+    ["m3","BGE-M3",1024,512,bgeVariants,[569694530,699932840,1133992936,568456694,568456765,1248237611,1229364419,607298]],
+    ["bge-base-zh-v1.5","BGE-base-zh-v1.5",768,512,bgeVariants,[102868746,81549931,203679052,102407793,102407824,120342974,115035086,406953171]]
+  ].map(([id, display_name, dimensions, max_tokens, variants, sizes]) => ({
+    id, display_name, dimensions, max_tokens, legacy:false, default_variant:variants[0], engines,
+    variants:variants.map((variant,index)=>({id:variant, file_name:["standard","fp32"].includes(variant) ? "onnx/model.onnx" : `onnx/model_${variant}.onnx`,
+      size_bytes:sizes[index], recommended:index === 0, verified:true,
+      ...(id === "m3" && variant === "fp32" ? {companion_files:["onnx/model.onnx_data"],total_size_bytes:sizes[index]+2266820608} : {})}))
   }));
   function problem(status, code, detail) {
     const title = ({400:"Bad Request",401:"Unauthorized",403:"Forbidden",404:"Not Found",409:"Conflict",415:"Unsupported Media Type",422:"Unprocessable Content"})[status];
     throw Object.assign(new Error(detail), {problem:{type:"about:blank", title, status, code, detail}});
+  }
+  function validateMirror(mirror) {
+    if (!["auto","hf-mirror","huggingface"].includes(mirror) && (typeof mirror !== "string" || !URL.canParse(mirror) || !["http:","https:"].includes(new URL(mirror).protocol)))
+      problem(400,"invalid_mirror","Select a mirror preset or enter an HTTP or HTTPS URL.");
   }
   function integer(value, min, max, field) {
     if (!/^\d+$/.test(String(value)) || !Number.isSafeInteger(Number(value)) || +value < min || +value > max)
@@ -57,8 +75,14 @@
     let transaction = "none";
     const journals = new Map([["studio", empty ? [] : [{id:"day-1", date, content:"Reviewed the field notes and collected open questions for the next session.", updated_at:stamp}]]]);
     let active = models[0].id;
-    const installed = new Set([active, models[2].id]);
-    const config = {language:"en", model_mirror:"local-fixture", diary_mode:"manual", proxy_url:null};
+    let activeVariant = models[0].default_variant;
+    let activeEngine = "cpu";
+    const installedVariants = new Map([
+      [active,new Set([activeVariant])], [models[1].id,new Set()],
+      ["m3",new Set(["quantized","q4f16","fp16"])], ["bge-base-zh-v1.5",new Set(["quantized"])]
+    ]);
+    const installedModels = () => [...installedVariants].filter(([,variants])=>variants.size).map(([id])=>id);
+    const config = {language:"en", model_mirror:"auto", diary_mode:"manual", proxy_url:null};
     const membersBySpace = new Map(spaces.map(s => [s.id, [{member_id:"owner", display_name:"Robin Lee", role:"owner", status:"active"}]]));
     const grantId = "00000000-0000-4000-8000-000000000001";
     const grantsBySpace = new Map(spaces.map(s => [s.id, empty ? [] : [{id:grantId,label:"Research reader",root_id:"00000000-0000-4000-8000-000000000002",created_at:stamp,revoked:false}]]));
@@ -105,7 +129,7 @@
       ops.set(operation_id, {operation_id, kind, state:"running", progress_percent:0, target, space, syncAccount:kind === "sync" ? account : undefined});
       return {operation_id, status:"running"};
     }
-    if (scenario === "downloading-sse") start("model_download", models[1].id);
+    if (scenario === "downloading-sse") start("model_download", {model_id:models[1].id,variant:models[1].default_variant,engine:"cpu",mirror:config.model_mirror});
     function operationStatus({target, space, syncAccount, ...status}) {
       return status;
     }
@@ -131,14 +155,20 @@
             op.error = {type:"about:blank",title:"Conflict",status:409,code:"space_deleted",detail:"The restore destination was deleted."};
             return operationStatus(op);
           }
-          if (op.kind === "model_download") installed.add(op.target);
+          if (op.kind === "model_download") installedVariants.get(op.target.model_id).add(op.target.variant);
           if (op.kind === "model_switch") {
-            if (scenario === "switch-rollback-error") {
+            const {model_id,variant,engine} = op.target;
+            const candidateInstalled = installedVariants.get(model_id).has(variant);
+            if (scenario === "switch-rollback-error" || !candidateInstalled) {
               op.state = "failed";
               op.message = "Active model unchanged.";
               op.error = {type:"about:blank", title:"Switch failed", status:409, code:"model_switch_rollback",
-                detail:"Fixture index verification failed. Previous model unchanged.", retryable:false};
-            } else active = op.target;
+                detail:candidateInstalled ? "Fixture index verification failed. Previous model unchanged." : "Candidate weights were removed. Previous model unchanged.", retryable:false};
+            } else {
+              active = model_id;
+              activeVariant = variant;
+              activeEngine = engine;
+            }
           }
           if (op.kind === "sync") outbox.set(op.syncAccount,0);
           if (op.kind === "organize") {
@@ -344,13 +374,52 @@
         plans.delete(body.plan_id);
         return ok(op,202);
       }
-      if (key === "GET /v1/models/catalog") return ok({active_model_id:active,models});
+      if (key === "GET /v1/models/catalog") return ok({active_model_id:active,active_variant:activeVariant,active_engine:activeEngine,
+        models:models.map(model=>({...model,variants:model.variants.map(variant=>({...variant,
+          installed:installedVariants.get(model.id).has(variant.id),active:model.id === active && variant.id === activeVariant}))}))});
       if (key === "GET /v1/models/active-assets") return ok({active_model_id:active,active_paths:["fixture/" + active],locked:true});
-      if (["POST /v1/models/downloads","POST /v1/models/switch"].includes(key)) {
-        const model = models.find(m => m.id === body.model_id);
-        if (!model || !model.engines.some(e => e.available && e.engine === (body.engine ?? "cpu"))) problem(400,"invalid_model","Select an available model and engine.");
-        if (path.endsWith("switch") && !installed.has(model.id)) problem(400,"model_missing","Download the model first.");
-        return ok(start(path.endsWith("switch") ? "model_switch" : "model_download",model.id),202);
+      if (method === "POST" && ["downloads","switch","probe","delete"].some(action=>path === "/v1/models/"+action)) {
+        const action = path.split("/").at(-1);
+        const {model_id} = body;
+        const model = models.find(entry=>entry.id === model_id);
+        if (!model) problem(400,"invalid_model","Select a catalog model.");
+        const installed = installedVariants.get(model_id);
+        const deleting = action === "delete";
+        const defaultVariant = deleting && installed.size && !installed.has(model.default_variant) ? installed.values().next().value : model.default_variant;
+        const variant = body.variant === undefined ? defaultVariant : body.variant;
+        const info = model.variants.find(entry=>entry.id === variant);
+        if (!info) problem(400,"invalid_variant","Select a catalog variant.");
+        if (deleting) {
+          if ([...ops.values()].some(op=>op.state === "running" && ["model_download","model_switch"].includes(op.kind) &&
+              op.target.model_id === model_id && (body.variant === undefined || op.target.variant === variant)))
+            problem(409,"operation_in_progress","Model weights are in use by an active download or switch.");
+          if (model_id === active && body.variant === undefined) problem(409,"active_model","Active model is in use.");
+          if (model_id === active && variant === activeVariant) problem(409,"active_model","Active model weight cannot be deleted.");
+          if (!installed.delete(variant)) problem(404,"model_missing","Model weight is not installed.");
+          const paths = [info.file_name,...(info.companion_files ?? [])];
+          return ok({model_id,variant,deleted_paths:paths.map(file=>`fixture/${model_id}/${file}`),freed_bytes:info.total_size_bytes ?? info.size_bytes});
+        }
+        const engine = body.engine ?? "cpu";
+        if (!["cpu","gpu","npu","mlx"].includes(engine)) problem(400,"invalid_engine","Select a supported engine.");
+        const availability = model.engines.find(entry=>entry.engine === engine);
+        if (action === "probe") {
+          if (!installed.has(variant)) problem(404,"model_missing","Download the candidate variant first.");
+          const ready = availability?.available === true;
+          const detail = availability?.reason ?? "No fixture MLX provider";
+          const provider = {cpu:"CPU",gpu:"GPU",npu:"NPU",mlx:"MLX"}[engine];
+          return ok({ok:ready,model_id,variant,engine,provider,load_ms:ready ? 38 : 42,inference_ms:ready ? 14 : 0,
+            dimensions:model.dimensions,norm:ready ? 1 : 0,
+            diagnostic_log:`${model_id} / ${variant} / ${provider}\n${ready ? "Candidate loaded and sample inference completed." : detail}`,
+            error:ready ? null : {type:"about:blank",title:"Provider unavailable",status:400,code:"probe_failed",detail}});
+        }
+        if (action === "switch") {
+          if (!availability?.available) problem(400,"invalid_model","Select an available model and engine.");
+          if (!installed.has(variant)) problem(400,"model_missing","Download the model first.");
+          return ok(start("model_switch",{model_id,variant,engine}),202);
+        }
+        const mirror = body.mirror === undefined ? config.model_mirror : body.mirror;
+        validateMirror(mirror);
+        return ok(start("model_download",{model_id,variant,engine,mirror}),202);
       }
       const operation = /^\/v1\/operations\/([^/]+)$/.exec(path);
       if (operation && ["GET","DELETE"].includes(method)) {
@@ -418,14 +487,17 @@
       if (key === "POST /v1/host/transactions/logout") { account = null; transaction = "none"; invalidate(); return ok({status:"completed"}); }
       if (key === "GET /v1/host/config") return ok({...config});
       if (key === "PATCH /v1/host/config") {
-        for (const field of ["language","model_mirror","diary_mode"]) if (field in body) text(body[field],field);
+        for (const field of ["language","diary_mode"]) if (field in body) text(body[field],field);
+        if ("model_mirror" in body) validateMirror(body.model_mirror);
         if ("proxy_url" in body && body.proxy_url !== null && typeof body.proxy_url !== "string") problem(400,"invalid_config","Proxy must be a string or null.");
         for (const field of Object.keys(config)) if (field in body) config[field] = body[field];
         return ok({...config});
       }
       // Preview-only controls have no canonical Runtime operation.
       if (key === "GET /preview/scope") return ok(scope());
-      if (key === "GET /preview/library") return ok({installed:[...installed],operations:[...ops.values()].filter(canAccessOperation).map(operationStatus),accounts:account ? [...profiles.keys()] : []});
+      if (key === "GET /preview/library") return ok({installed:installedModels(),operations:[...ops.values()].filter(canAccessOperation).map(op=>({
+        ...operationStatus(op),...(["model_download","model_switch"].includes(op.kind) ? {target:op.target} : {})})),
+        accounts:account ? [...profiles.keys()] : [], inference:{latency_ms:empty ? null : {p50:14,p95:21},foreground_queued:0}});
       if (key === "POST /preview/owner-challenge") {
         if (!account) problem(401,"owner_proof_rejected","Synthetic owner proof rejected.");
         const now = currentTime();
@@ -436,8 +508,10 @@
       }
       if (key === "POST /preview/uninstall") {
         if (body.model_id === active) problem(409,"active_model","Active model is in use.");
-        if (!installed.delete(body.model_id)) problem(404,"model_missing","Model is not installed.");
-        return ok({installed:[...installed]});
+        const variants = installedVariants.get(body.model_id);
+        if (!variants?.size) problem(404,"model_missing","Model is not installed.");
+        variants.clear();
+        return ok({installed:installedModels()});
       }
       if (key === "POST /preview/account") {
         if (!account) problem(401,"account_required","Sign in before switching fixture accounts.");

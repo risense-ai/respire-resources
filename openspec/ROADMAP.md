@@ -1,10 +1,10 @@
-# Respire Transformation Master Roadmap (OpenSpec 001–006)
+# Respire Transformation Master Roadmap (OpenSpec 001–007)
 
 > **Cold-Start Entry**: Any incoming AI Agent MUST read **[AGENT_EXECUTION_GUIDE.md](AGENT_EXECUTION_GUIDE.md)** and **[FEATURE_LIFECYCLE.md](FEATURE_LIFECYCLE.md)** first, then run `node process/scripts/respire-process.mjs next` to claim the next unblocked task deterministically.
 
 ---
 
-## 1. Six-Stage Dependency DAG (`001` -> `006`)
+## 1. Stage Dependency DAG (`001` -> `007`)
 
 ```mermaid
 flowchart LR
@@ -14,9 +14,10 @@ flowchart LR
     C02 --> C05["005 (M5)<br/>16 HTML Prototypes + Black-Box E2E<br/>+ Client2 PR UI Preview"]
     C04 --> C06["006 (M6)<br/>6-Role Maker-Checker Loop<br/>+ Nightly LESSONS Guardrail Audits"]
     C05 --> C06
+    C06 --> C07["M7: 007 Client2 Models & Layout Stability"]
 ```
 
-- **Current Status**: Both `risense-ai/respire-resources` and `risense-ai/respire` are live, public, published under **Respire Noncommercial License 1.0**, auto-merge enabled, and protected on `main` (`validate-openspec` / `ci-gate` + `verdict-gate`, with automated post-merge `evidence-register`). Org Project #1 ([Respire Transformation (001-006)](https://github.com/orgs/risense-ai/projects/1)), `M1`–`M6` Milestones, and 17 labels are in place. The workflow tracks **20 DAG-linked Issues** (`M1`–`M6` approved; `M1` archived; `CARD-001` and `CARD-002` closed; legacy freeze `CARD-005` deferred as `needs:human` until post-`-dev.1` cutover). The Core pre-publication audit is complete. Any later audited source import into `risense-ai/respire/apps/core/` follows **Respire Noncommercial License 1.0**, while legacy `risense-ai/respire-core` stays a private archive.
+- **Current Status**: Both `risense-ai/respire-resources` and `risense-ai/respire` are live, public, published under **Respire Noncommercial License 1.0**, auto-merge enabled, and protected on `main` (`validate-openspec` / `ci-gate` + `verdict-gate`, with automated post-merge `evidence-register`). Org Project #1 ([Respire Transformation (001-006)](https://github.com/orgs/risense-ai/projects/1)), `M1`–`M6` Milestones, and 17 labels are in place. The workflow tracks **24 DAG-linked Issues** (`M1`–`M6` approved; `M7` proposed; `M1` archived; `CARD-001` and `CARD-002` closed; legacy freeze `CARD-005` deferred as `needs:human` until post-`-dev.1` cutover). The Core pre-publication audit is complete. Any later audited source import into `risense-ai/respire/apps/core/` follows **Respire Noncommercial License 1.0**, while legacy `risense-ai/respire-core` stays a private archive.
 
 ---
 
@@ -30,10 +31,11 @@ flowchart LR
 | [004-ci-guardrails-and-code-slimming](changes/archive/2026-11-27-004-ci-guardrails-and-code-slimming/proposal.md) | `M4` | Hard CI guardrails (deps, Zero-CJK, 600-line ratchet, route parity) + 4-app slimming | `archived`; see the [canonical architecture guardrails spec](specs/architecture-guardrails/spec.md) |
 | [005-prototypes-and-e2e-acceptance](changes/archive/2026-11-27-005-prototypes-and-e2e-acceptance/proposal.md) | `M5` | 16 HTML prototypes, Mock API, Windows & cross-app E2E suite, Playwright PR UI Preview | `archived`; see the [canonical prototypes and E2E spec](specs/prototypes-and-e2e/spec.md) |
 | [006-multi-agent-automation-workflow](changes/archive/2026-11-28-006-multi-agent-automation-workflow/proposal.md) | `M6` | Six-role separation, `respire-process` CLI, Bot Evidence registration, nightly `LESSONS.md` audits | `archived`; see the [canonical agent workflow spec](specs/agent-workflow/spec.md) |
+| [007-client2-models-and-layout-stability](changes/007-client2-models-and-layout-stability/proposal.md) | `M7` | Client2 desktop stability, curated model catalog and variant lifecycle, Models and Overview cards | `spec:proposed` |
 
 ---
 
-## 3. Live GitHub Issue DAG (20 Orchestration Cards)
+## 3. Live GitHub Issue DAG (24 Orchestration Cards)
 
 | Card | Milestone | Issue Ref | Target Repo | Depends On | Summary |
 | --- | --- | --- | --- | --- | --- |
@@ -57,6 +59,10 @@ flowchart LR
 | `CARD-018` | `M5` | [respire-resources#6](https://github.com/risense-ai/respire-resources/issues/6) | `respire-resources` | `respire-resources#5` | Build black-box E2E suite (Windows 100KB+ UTF-8 & Playwright `en`/`zh` tests) |
 | `CARD-019` | `M5` | [respire#13](https://github.com/risense-ai/respire/issues/13) | `respire` | `respire#5`, `respire-resources#6` | Deploy cross-platform `e2e.yml` & Client2 PR automated Playwright UI Preview |
 | `CARD-020` | `M6` | [respire-resources#7](https://github.com/risense-ai/respire-resources/issues/7) | `respire-resources` | `respire#9,#13` | Add `respire-process` tests, `evidence-register.yml` & nightly `LESSONS.md` audits (`DONE`) |
+| `CARD-022` | `M7` | [respire#128](https://github.com/risense-ai/respire/issues/128) | `respire` | — | Stabilize desktop geometry and float notices (`spec:proposed`) |
+| `CARD-023` | `M7` | [respire#129](https://github.com/risense-ai/respire/issues/129) | `respire` | — | Curate ONNX models and implement variant downloads, probe, and safe deletion (`spec:proposed`) |
+| `CARD-024` | `M7` | [respire#130](https://github.com/risense-ai/respire/issues/130) | `respire` | `respire#128,#129` | Redesign Models and align the Setup Wizard (`spec:proposed`) |
+| `CARD-025` | `M7` | [respire#131](https://github.com/risense-ai/respire/issues/131) | `respire` | `respire#128,#129,#130` | Add Overview status and Models inference and pipeline cards (`spec:proposed`) |
 
 ---
 
