@@ -17,7 +17,7 @@ flowchart LR
     C06 --> C07["M7: 007 Client2 Models & Layout Stability"]
 ```
 
-- **Current Status**: Both `risense-ai/respire-resources` and `risense-ai/respire` are live, public, published under **Respire Noncommercial License 1.0**, auto-merge enabled, and protected on `main` (`validate-openspec` / `ci-gate` + `verdict-gate`, with automated post-merge `evidence-register`). Org Project #1 ([Respire Transformation (001-006)](https://github.com/orgs/risense-ai/projects/1)), `M1`–`M6` Milestones, and 17 labels are in place. The workflow tracks **20 DAG-linked Issues** (`M1`–`M6` approved; `M1` archived; `CARD-001` and `CARD-002` closed; legacy freeze `CARD-005` deferred as `needs:human` until post-`-dev.1` cutover). The Core pre-publication audit is complete. Any later audited source import into `risense-ai/respire/apps/core/` follows **Respire Noncommercial License 1.0**, while legacy `risense-ai/respire-core` stays a private archive.
+- **Current Status**: Both `risense-ai/respire-resources` and `risense-ai/respire` are live, public, published under **Respire Noncommercial License 1.0**, auto-merge enabled, and protected on `main` (`validate-openspec` / `ci-gate` + `verdict-gate`, with automated post-merge `evidence-register`). Org Project #1 ([Respire Transformation (001-006)](https://github.com/orgs/risense-ai/projects/1)), `M1`–`M6` Milestones, and 17 labels are in place. The workflow tracks **24 DAG-linked Issues** (`M1`–`M6` approved; `M7` proposed; `M1` archived; `CARD-001` and `CARD-002` closed; legacy freeze `CARD-005` deferred as `needs:human` until post-`-dev.1` cutover). The Core pre-publication audit is complete. Any later audited source import into `risense-ai/respire/apps/core/` follows **Respire Noncommercial License 1.0**, while legacy `risense-ai/respire-core` stays a private archive.
 
 ---
 
@@ -62,7 +62,7 @@ flowchart LR
 | `CARD-022` | `M7` | [respire#128](https://github.com/risense-ai/respire/issues/128) | `respire` | — | Stabilize desktop geometry and float notices (`spec:proposed`) |
 | `CARD-023` | `M7` | [respire#129](https://github.com/risense-ai/respire/issues/129) | `respire` | — | Curate ONNX models and implement variant downloads, probe, and safe deletion (`spec:proposed`) |
 | `CARD-024` | `M7` | [respire#130](https://github.com/risense-ai/respire/issues/130) | `respire` | `respire#128,#129` | Redesign Models and align the Setup Wizard (`spec:proposed`) |
-| `CARD-025` | `M7` | [respire#131](https://github.com/risense-ai/respire/issues/131) | `respire` | `respire#128,#129` | Add Overview status and Models inference and pipeline cards (`spec:proposed`) |
+| `CARD-025` | `M7` | [respire#131](https://github.com/risense-ai/respire/issues/131) | `respire` | `respire#128,#129,#130` | Add Overview status and Models inference and pipeline cards (`spec:proposed`) |
 
 ---
 

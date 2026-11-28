@@ -81,6 +81,23 @@ test("HTTP adapter routes and SSE framing in process",async()=>{
     assert.equal(end.error.code,"model_switch_rollback");
   } finally { app.emit("close"); }
 });
+test("model deletion protects running switch targets and releases cancelled weights",async()=>{
+  const h = harness(60000);
+  const target = {model_id:"m3",variant:"q4f16"};
+  const del = body => h.call("POST","/v1/models/delete",body);
+  try {
+    const start = await h.call("POST","/v1/models/switch",target);
+    assert.equal(start.status,202);
+    for (const body of [target,{model_id:target.model_id}]) {
+      const blocked = await del(body);
+      assert.equal(blocked.status,409);
+      assert.equal(blocked.json().code,"operation_in_progress");
+    }
+    assert.equal((await del({...target,variant:"fp16"})).status,200);
+    assert.equal((await h.call("DELETE","/v1/operations/"+start.json().operation_id)).json().state,"cancelled");
+    assert.equal((await del(target)).status,200);
+  } finally { h.close(); }
+});
 test("direct operation channels expire when the preview scope changes",()=>{
   const fixture = globalThis.RespireFixture.create("multi-account");
   const request = (method,path,body,headers)=>fixture.request(method,path,body,headers).data;

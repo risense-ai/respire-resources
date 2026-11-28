@@ -32,10 +32,16 @@ The Runtime MUST accept a variant on `POST /v1/models/downloads` and `POST /v1/m
 
 ### Requirement: Safe Non-Active Model Weight Deletion
 
-`POST /v1/models/delete` MUST remove only downloaded, non-active weights. It MUST return HTTP 409 for active weights, HTTP 404 for missing weights, and HTTP 400 for an invalid model or variant.
+`POST /v1/models/delete` MUST remove only downloaded, non-active weights. It MUST return HTTP 409 for active weights or weights targeted by a running `model_download` or `model_switch` operation. If the request omits the variant, any running download or switch targeting the model MUST block deletion. It MUST return HTTP 404 for missing weights and HTTP 400 for an invalid model or variant.
 
 #### Scenario: Protect active weights
 
 - **GIVEN** one active variant and one installed non-active variant
 - **WHEN** a client requests deletion of each variant
 - **THEN** Runtime rejects active deletion with HTTP 409 and reports the removed paths for the non-active variant
+
+#### Scenario: Protect in-flight weights
+
+- **GIVEN** a download or switch targeting a candidate variant is running
+- **WHEN** a client requests deletion of that variant or omits the variant for that model
+- **THEN** Runtime returns HTTP 409 with `operation_in_progress` until the operation ends, after which normal deletion rules apply

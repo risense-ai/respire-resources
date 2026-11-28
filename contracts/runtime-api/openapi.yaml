@@ -497,7 +497,7 @@ paths:
       operationId: deleteModelWeight
       tags: [models]
       summary: Delete downloaded non-active weights
-      description: Remove an installed variant and reject requests that target serving weights.
+      description: Remove an installed variant while protecting serving weights and weights targeted by running downloads or switches.
       requestBody:
         required: true
         content:
@@ -524,7 +524,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         "409":
-          description: Active model weights cannot be deleted
+          description: Active or in-flight model weights cannot be deleted
           content:
             application/problem+json:
               schema:
@@ -1564,6 +1564,9 @@ components:
           type: array
           items:
             type: string
+        total_size_bytes:
+          type: integer
+          description: Combined size in bytes of the primary and companion files.
         recommended:
           type: boolean
         verified:

@@ -18,35 +18,39 @@ async function storageModels({el,notice,run,api,result}) {
   return draw();
 }
 
-const modelSummary = catalog => [catalog.active_model_id,catalog.active_variant,catalog.active_engine].join(" \u00b7 ");
+const modelSummary = catalog => [catalog.active_model_id,catalog.active_variant,catalog.active_engine].filter(Boolean).join(" \u00b7 ");
 const indexCoverage = status => status ? `${status.indexed_count} / ${status.memory_count} indexed` : "No active space";
-const mirrorPresets = ["auto","hf-mirror","huggingface"];
+const mirrorAliases = {"hf-mirror":"https://hf-mirror.com",huggingface:"https://huggingface.co"};
+const mirrorPresets = ["auto",...Object.values(mirrorAliases),"https://hf-mirror.net"];
 
 async function modelScreen(health,{el,notice,run,api,bind,result,stream,scope}) {
   const capable = flag => health.capabilities.includes(flag);
-  let catalog, modelID, variantID, operation, snapshot;
+  let catalog, families, modelID, variantID, operation, snapshot;
   let starting = false;
   const activity = [];
-  const selectedModel = () => catalog.models.find(model=>model.id === modelID);
+  const selectedModel = () => families.find(model=>model.id === modelID);
   const selection = () => ({model_id:modelID,variant:variantID,engine:el("engine").value});
   const card = (id,label,detail,selected) => `<button class="secondary" data-id="${html(id)}" aria-pressed="${selected}"><strong>${html(label)}</strong><small>${html(detail)}</small></button>`;
   function draw() {
-    result(catalog.models.map(model=>card(model.id,model.display_name,`${model.dimensions} dims / ${model.max_tokens.toLocaleString("en-US")} tokens`,model.id === modelID)).join(""));
-    el("variants").innerHTML = selectedModel().variants.map(variant=>{
+    result(families.map(model=>card(model.id,model.display_name,`${model.dimensions} dims / ${model.max_tokens.toLocaleString("en-US")} tokens`,model.id === modelID)).join(""));
+    const variants = selectedModel()?.variants ?? [];
+    el("variants").innerHTML = variants.map(variant=>{
       const state = variant.active ? "Active" : variant.installed ? "Installed" : "Available";
-      return card(variant.id,variant.id,`${(variant.size_bytes / 1e6).toFixed(1)} MB / ${state}${variant.recommended ? " / Default" : ""}`,variant.id === variantID);
+      const bytes = variant.total_size_bytes ?? variant.size_bytes;
+      const size = bytes === undefined ? "" : `${(bytes / 1e6).toFixed(1)} MB / `;
+      return card(variant.id,variant.id,`${size}${state}${variant.recommended ? " / Default" : ""}`,variant.id === variantID);
     }).join("");
-    const variant = selectedModel().variants.find(entry=>entry.id === variantID);
-    const canStream = capable("sse.operations.v1") && !starting && !operation;
+    const variant = variants.find(entry=>entry.id === variantID);
+    const canStream = variant && capable("sse.operations.v1") && !starting && !operation;
     el("download").disabled = !canStream || !capable("model.managed_download") || variant.installed;
     el("enable").disabled = !canStream || !variant.installed || (variant.active && el("engine").value === catalog.active_engine);
-    el("probe").disabled = !variant.installed;
-    el("delete-weight").disabled = !variant.installed || variant.active;
+    el("probe").disabled = !variant?.installed;
+    el("delete-weight").disabled = !variant?.installed || variant.active;
   }
   function showPipeline() {
     const {assets,operations,inference} = snapshot;
     const running = operations.filter(status=>status.state === "running").length;
-    const verified = catalog.models.flatMap(model=>model.variants).find(variant=>variant.active)?.verified;
+    const verified = families.flatMap(model=>model.variants).find(variant=>variant.active)?.verified;
     el("pipeline-state").textContent = `Integrity: ${verified ? "Verified" : "Unknown"} / Workers: ${running} running / Active weights: ${assets.locked ? "Locked" : "Unlocked"}`;
     const indexing = operations.filter(status=>status.state === "running" && status.kind === "model_switch").length;
     el("inference-queues").textContent = `Preview lanes: Foreground ${inference.foreground_queued} queued / Background ${indexing} index builds`;
@@ -55,31 +59,46 @@ async function modelScreen(health,{el,notice,run,api,bind,result,stream,scope}) 
     const [next,assets,library,status] = await Promise.all([api("/v1/models/catalog"),api("/v1/models/active-assets"),
       api("/preview/library"),scope.activeSpaceId ? api("/v1/status/light") : null]);
     catalog = next;
-    modelID ??= catalog.active_model_id;
-    variantID ??= catalog.active_variant;
+    families = catalog.models.filter(model=>!model.legacy).map(model=>{
+      if (Array.isArray(model.variants) && model.variants.length) return model;
+      const id = model.default_variant || "default";
+      return {...model,default_variant:id,variants:[{id,file_name:model.id,
+        installed:library.installed.includes(model.id),active:model.id === catalog.active_model_id}]};
+    });
+    const activeFamily = families.find(model=>model.id === catalog.active_model_id);
+    if (!selectedModel()) modelID = (activeFamily ?? families[0])?.id;
+    const selected = selectedModel();
+    if (!selected?.variants.some(variant=>variant.id === variantID)) {
+      variantID = selected?.variants.find(variant=>variant.active)?.id ?? selected?.default_variant ?? selected?.variants[0].id;
+    }
     const operations = library.operations.filter(status=>status.kind.startsWith("model_"));
     snapshot = {catalog,assets,index:status,operations,inference:library.inference};
     const latency = library.inference.latency_ms;
     el("inference-latency").textContent = latency ? `Preview latency: p50 ${latency.p50} ms / p95 ${latency.p95} ms` : "Preview latency: No samples";
     el("active-model").textContent = modelSummary(catalog);
+    el("legacy-active").hidden = !!activeFamily || !catalog.active_model_id;
     el("index-coverage").textContent = indexCoverage(status);
     showPipeline();
     draw();
     return operations.find(status=>status.state === "running");
   }
-  async function monitor(id) {
+  async function monitor(id,target) {
     operation = id;
     el("operation").hidden = false;
     el("cancel").disabled = false;
+    el("op-target").textContent = target ? [target.model_id,target.variant,target.engine].join(" / ") : "Target unavailable";
     draw();
     try {
       const end = await stream(id,status=>{
         const index = snapshot.operations.findIndex(entry=>entry.operation_id === id);
-        if (index === -1) snapshot.operations.push(status);
-        else snapshot.operations[index] = status;
+        if (index === -1) snapshot.operations.push({...status,target});
+        else snapshot.operations[index] = {...status,target};
         showPipeline();
         const entry = `${status.kind.replaceAll("_"," ")} / ${status.state} / ${status.progress_percent}%`;
         el("op-progress").value = status.progress_percent;
+        const stage = Math.floor(status.progress_percent / 25);
+        el("pipeline-steps").innerHTML = ["Verify","Probe","Shadow Index","Switch"].map((label,index)=>
+          `<li${status.state === "running" && index === stage ? ' aria-current="step"' : ""}>${label}</li>`).join("");
         el("op-state").textContent = entry;
         el("cancel").disabled = status.state !== "running";
         activity.unshift(entry);
@@ -87,14 +106,15 @@ async function modelScreen(health,{el,notice,run,api,bind,result,stream,scope}) 
       });
       notice(end.error?.detail ?? `Operation ${end.state}.`,!!end.error);
       const next = await refresh();
-      if (next) await monitor(next.operation_id);
+      if (next) await monitor(next.operation_id,next.target);
     } finally {
       operation = null;
       el("cancel").disabled = true;
       draw();
     }
   }
-  const {model_mirror:mirror} = await api("/v1/host/config");
+  const {model_mirror:savedMirror} = await api("/v1/host/config");
+  const mirror = Object.hasOwn(mirrorAliases,savedMirror) ? mirrorAliases[savedMirror] : savedMirror;
   const custom = !mirrorPresets.includes(mirror);
   el("mirror").value = custom ? "custom" : mirror;
   el("mirror-url").value = custom ? mirror : "";
@@ -104,7 +124,7 @@ async function modelScreen(health,{el,notice,run,api,bind,result,stream,scope}) 
     if (!button) return;
     if (id === "results") {
       modelID = button.dataset.id;
-      variantID = selectedModel().default_variant;
+      variantID = selectedModel().default_variant ?? selectedModel().variants[0].id;
     } else variantID = button.dataset.id;
     draw();
     el(id).querySelector(`[data-id="${button.dataset.id}"]`).focus();
@@ -142,7 +162,7 @@ async function modelScreen(health,{el,notice,run,api,bind,result,stream,scope}) 
     starting = true;
     draw();
     try {
-      await monitor((await api("/v1/models/"+action,"POST",body)).operation_id);
+      await monitor((await api("/v1/models/"+action,"POST",body)).operation_id,body);
     } finally {
       starting = false;
       draw();
@@ -164,7 +184,7 @@ async function modelScreen(health,{el,notice,run,api,bind,result,stream,scope}) 
     notice("Weights deleted.");
   });
   const current = await refresh();
-  if (current) await monitor(current.operation_id);
+  if (current) await monitor(current.operation_id,current.target);
 }
 async function setup(view) {
   const {el,notice,run,api,bind,result,metrics,scope,stream,authorizeOwner,ownerApi} = view;
@@ -205,8 +225,16 @@ async function setup(view) {
     return render();
   }
   if (page === "overview") {
-    const [catalog,status] = await Promise.all([api("/v1/models/catalog"),scope.activeSpaceId ? light() : null]);
-    el("model-status").textContent = `${modelSummary(catalog)} / ${indexCoverage(status)}`;
+    const [catalog,status,lib] = await Promise.all([api("/v1/models/catalog"),
+      scope.activeSpaceId ? light() : null,scope.activeSpaceId ? library() : null]);
+    const switches = lib?.operations.filter(operation=>operation.kind === "model_switch") ?? [];
+    const running = switches.some(operation=>operation.state === "running");
+    el("index-state").textContent = running ? "Shadow Indexing" : switches.at(-1)?.state === "failed" ? "Error" : status ? "Ready" : "No active space";
+    const percent = status?.memory_count ? Math.round(100 * status.indexed_count / status.memory_count) : 0;
+    el("index-coverage").textContent = status ? `${indexCoverage(status)} (${percent}%)` : "";
+    el("index-progress").value = percent;
+    el("index-progress").hidden = !status;
+    el("model-status").textContent = status ? modelSummary(catalog) : `${modelSummary(catalog)} / No active space`;
     if (!status) return result("<p>No active space. Sign in or create a demo space in Accounts.</p>");
     showMetrics(status);
     return result(notes((await list()).items.slice(0,6)));

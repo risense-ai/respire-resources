@@ -113,6 +113,26 @@ test("typed SSE covers completed, rollback failure, cancellation, and terminal r
     } finally { h.close(); }
   }
 });
+test("in-flight download conflict and completed companion deletion match the contract",async()=>{
+  const h = harness();
+  const key = "POST /v1/models/delete";
+  const target = {model_id:"m3",variant:"fp32"};
+  try {
+    const start = await h.call("POST","/v1/models/downloads",{...target,mirror:"https://hf-mirror.net"});
+    assert.equal(start.status,202);
+    const blocked = await h.call("POST","/v1/models/delete",target);
+    assert.equal(blocked.status,409);
+    check(key,blocked);
+    assert.equal(blocked.json().code,"operation_in_progress");
+    const events = await h.call("GET",`/v1/operations/${start.json().operation_id}/events`);
+    check("GET /v1/operations/{operationId}/events",events);
+    assert.match(events.text,/event: completed/);
+    const removed = await h.call("POST","/v1/models/delete",target);
+    assert.equal(removed.status,200);
+    check(key,removed);
+    assert.deepEqual(removed.json(),{...target,freed_bytes:2267427906,deleted_paths:["fixture/m3/onnx/model.onnx","fixture/m3/onnx/model.onnx_data"]});
+  } finally { h.close(); }
+});
 test("media, JSON, missing resources and invalid input use contract ProblemDetails",async()=>{
   const h = harness();
   try {

@@ -17,13 +17,15 @@
     <section class="twin-cards">
       <article class="fixed-card">
         <h2>Active Model &amp; Live Inference Activity</h2>
-        <p id="active-model"></p><p id="index-coverage"></p>
+        <p id="active-model"></p><span id="legacy-active" class="pill" hidden>Active legacy model (read-only)</span><p id="index-coverage"></p>
         <p id="inference-latency"></p><p id="inference-queues"></p>
       </article>
       <article class="fixed-card">
         <header><h2>Model Tasks &amp; Switch Pipeline</h2><button id="copy-snapshot" class="secondary">Copy Snapshot JSON</button></header>
         <p id="pipeline-state"></p>
         <div id="operation" hidden>
+          <p id="op-target"></p>
+          <ol id="pipeline-steps" aria-label="Shadow-switch pipeline"></ol>
           <progress id="op-progress" max="100" value="0" aria-label="Model operation progress"></progress>
           <p id="op-state" role="status"></p><button id="cancel" class="secondary">Cancel operation</button>
           <ol id="activity-log" aria-label="Model activity log"></ol>
@@ -33,7 +35,7 @@
     <article>
       <header><h2>Model catalog</h2>
         <div class="mirror-controls">
-          <label>Download Mirror <select id="mirror"><option value="auto">Auto</option><option value="hf-mirror">HF Mirror</option><option value="huggingface">Hugging Face</option><option value="custom">Custom</option></select></label>
+          <label>Download Mirror <select id="mirror"><option value="auto">Auto</option><option value="https://hf-mirror.com">hf-mirror.com</option><option value="https://hf-mirror.net">hf-mirror.net</option><option value="https://huggingface.co">huggingface.co</option><option value="custom">Custom</option></select></label>
           <form id="custom-mirror" hidden><label>Mirror URL <input id="mirror-url" type="url" required></label><button class="secondary">Save</button></form>
         </div>
       </header>

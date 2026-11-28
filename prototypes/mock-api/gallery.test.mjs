@@ -61,6 +61,7 @@ async function open(http,page,protocol = "http:",holdResponse,scenario = "multi-
         nodes.set(id,{disabled:false,value:page === "workspace" ? "List" : "Topic",innerHTML:"",options:[],focus(){},
           add(option){this.options.push(option); if (option.selected || this.options.length === 1) this.value = option.value;},
           replaceChildren(...options){this.options = []; options.forEach(option=>this.add(option));},
+          insertAdjacentHTML(){},
           getAttribute:key=>attributes.get(key),
           setAttribute:(key,value)=>attributes.set(key,value),removeAttribute:key=>attributes.delete(key),
           toggleAttribute:(key,on)=>on ? attributes.set(key,"") : attributes.delete(key),
@@ -124,6 +125,27 @@ test("file wizard remounts after completing a synthetic login without HTTP",asyn
   assert.notEqual(wizard.el("action"),action);
   assert.equal(wizard.el("action").disabled,true);
   assert.match(wizard.el("results").innerHTML,/Profile ready/);
+});
+test("Models opens an older catalog with missing or empty variants and a retired serving model",async()=>{
+  const h = harness();
+  try {
+    const http = {async call(method,path,body,headers) {
+      const response = await h.call(method,path,body,headers);
+      if (!path.startsWith("/v1/models/catalog?")) return response;
+      const {models} = response.json();
+      delete models[0].variants;
+      delete models[0].default_variant;
+      models[1].variants = [];
+      models[2].legacy = true;
+      return {...response,json:()=>({models,active_model_id:"retired"})};
+    }};
+    const view = await open(http,"models");
+    assert.equal(view.el("active-model").textContent,"retired");
+    assert.equal(view.el("legacy-active").hidden,false);
+    assert.doesNotMatch(view.el("results").innerHTML,/BGE-M3/);
+    assert.match(view.el("variants").innerHTML,/data-id="default".*Installed/);
+    assert.doesNotMatch(view.el("variants").innerHTML,/NaN/);
+  } finally { h.close(); }
 });
 
 test("file sync finishes after switching away without updating the detached screen",async()=>{

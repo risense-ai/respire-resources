@@ -11,7 +11,7 @@
     {engine:"npu",available:false,reason:"No fixture NPU driver"}
   ];
   const graniteVariants = ["quint8_avx2","standard"];
-  const bgeVariants = ["quantized","q4f16","fp16","int8","uint8","q4","bnb4","standard"];
+  const bgeVariants = ["quantized","q4f16","fp16","int8","uint8","q4","bnb4","fp32"];
   const models = [
     ["granite-311m-r2","Granite 311M R2",768,32768,graniteVariants,[313421909,1247170481]],
     ["granite-97m-r2","Granite 97M R2",384,32768,graniteVariants,[98247878,390004608]],
@@ -19,9 +19,9 @@
     ["bge-base-zh-v1.5","BGE-base-zh-v1.5",768,512,bgeVariants,[102868746,81549931,203679052,102407793,102407824,120342974,115035086,406953171]]
   ].map(([id, display_name, dimensions, max_tokens, variants, sizes]) => ({
     id, display_name, dimensions, max_tokens, legacy:false, default_variant:variants[0], engines,
-    variants:variants.map((variant,index)=>({id:variant, file_name:variant === "standard" ? "onnx/model.onnx" : `onnx/model_${variant}.onnx`,
+    variants:variants.map((variant,index)=>({id:variant, file_name:["standard","fp32"].includes(variant) ? "onnx/model.onnx" : `onnx/model_${variant}.onnx`,
       size_bytes:sizes[index], recommended:index === 0, verified:true,
-      ...(id === "m3" && variant === "standard" ? {companion_files:["onnx/model.onnx_data"]} : {})}))
+      ...(id === "m3" && variant === "fp32" ? {companion_files:["onnx/model.onnx_data"],total_size_bytes:sizes[index]+2266820608} : {})}))
   }));
   function problem(status, code, detail) {
     const title = ({400:"Bad Request",401:"Unauthorized",403:"Forbidden",404:"Not Found",409:"Conflict",415:"Unsupported Media Type",422:"Unprocessable Content"})[status];
@@ -385,16 +385,19 @@
         if (!model) problem(400,"invalid_model","Select a catalog model.");
         const installed = installedVariants.get(model_id);
         const deleting = action === "delete";
-        if (deleting && body.variant === undefined && model_id === active) problem(409,"active_model","Active model is in use.");
         const defaultVariant = deleting && installed.size && !installed.has(model.default_variant) ? installed.values().next().value : model.default_variant;
         const variant = body.variant === undefined ? defaultVariant : body.variant;
         const info = model.variants.find(entry=>entry.id === variant);
         if (!info) problem(400,"invalid_variant","Select a catalog variant.");
         if (deleting) {
+          if ([...ops.values()].some(op=>op.state === "running" && ["model_download","model_switch"].includes(op.kind) &&
+              op.target.model_id === model_id && (body.variant === undefined || op.target.variant === variant)))
+            problem(409,"operation_in_progress","Model weights are in use by an active download or switch.");
+          if (model_id === active && body.variant === undefined) problem(409,"active_model","Active model is in use.");
           if (model_id === active && variant === activeVariant) problem(409,"active_model","Active model weight cannot be deleted.");
           if (!installed.delete(variant)) problem(404,"model_missing","Model weight is not installed.");
           const paths = [info.file_name,...(info.companion_files ?? [])];
-          return ok({model_id,variant,deleted_paths:paths.map(file=>`fixture/${model_id}/${file}`),freed_bytes:info.size_bytes});
+          return ok({model_id,variant,deleted_paths:paths.map(file=>`fixture/${model_id}/${file}`),freed_bytes:info.total_size_bytes ?? info.size_bytes});
         }
         const engine = body.engine ?? "cpu";
         if (!["cpu","gpu","npu","mlx"].includes(engine)) problem(400,"invalid_engine","Select a supported engine.");
@@ -492,7 +495,8 @@
       }
       // Preview-only controls have no canonical Runtime operation.
       if (key === "GET /preview/scope") return ok(scope());
-      if (key === "GET /preview/library") return ok({installed:installedModels(),operations:[...ops.values()].filter(canAccessOperation).map(operationStatus),
+      if (key === "GET /preview/library") return ok({installed:installedModels(),operations:[...ops.values()].filter(canAccessOperation).map(op=>({
+        ...operationStatus(op),...(["model_download","model_switch"].includes(op.kind) ? {target:op.target} : {})})),
         accounts:account ? [...profiles.keys()] : [], inference:{latency_ms:empty ? null : {p50:14,p95:21},foreground_queued:0}});
       if (key === "POST /preview/owner-challenge") {
         if (!account) problem(401,"owner_proof_rejected","Synthetic owner proof rejected.");
