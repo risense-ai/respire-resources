@@ -171,8 +171,30 @@ for (const name of Object.keys(screens.en)) {
       if (name !== "quickpanel") expect(small.fontSize).toBeLessThan(initial.fontSize);
     }
     if (!compiled) {
-      await page.setViewportSize(compact);
-      expect((await page.evaluate(measureLayout)).issues).toEqual([]);
+      for (const viewport of [viewports.desktop, viewports.desktopSmall, compact]) {
+        await page.setViewportSize(viewport);
+        expect((await page.evaluate(measureLayout)).issues).toEqual([]);
+        const shifts = await page.evaluate(() => {
+          const main = document.querySelector("main");
+          return [...main.querySelectorAll("#results, #audit, #suggestions, #spaces")].map(list => {
+            const card = list.closest("article");
+            const geometry = () => [list.offsetHeight, card.offsetHeight, main.offsetHeight, main.scrollHeight];
+            const children = [...list.childNodes];
+            list.replaceChildren();
+            const empty = geometry();
+            list.append(...Array.from({length: 40}, () => {
+              const row = document.createElement("div");
+              row.className = "row";
+              row.textContent = "Layout fixture entry";
+              return row;
+            }));
+            const shift = geometry().map((height, index) => height - empty[index]);
+            list.replaceChildren(...children);
+            return {id: list.id, shift};
+          });
+        });
+        for (const {id, shift} of shifts) expect(shift, `${name} #${id} at ${viewport.width}x${viewport.height}`).toEqual([0, 0, 0, 0]);
+      }
       if (name === "overview") {
         await expect(page.locator("#index-state")).toHaveText("Ready");
         await expect(page.locator("#index-coverage")).toHaveText("1000 / 1000 indexed (100%)");
@@ -203,6 +225,7 @@ for (const name of Object.keys(screens.en)) {
         expect(compact.width - toast.x - toast.width).toBeLessThan(40);
         expect(await geometry()).toEqual(initialGeometry);
         await page.getByRole("button", {name: "Dismiss notice"}).click();
+        await expect(page.locator("#notice-dismiss")).toHaveAttribute("data-notice-dismiss", "");
         await expect(notice).toBeHidden();
         expect(await geometry()).toEqual(initialGeometry);
       }
@@ -232,7 +255,8 @@ test("MOCK RENDER model progress reconciles after SSE cancellation", async ({pag
     const state = page.locator("#op-state");
     await expect(state).toHaveText("model download / running / 0%");
     await expect(page.locator("#op-target")).toHaveText("granite-97m-r2 / quint8_avx2 / cpu");
-    await expect(page.locator("#pipeline-steps [aria-current=step]")).toHaveText("Verify");
+    await expect(page.locator("#pipeline-steps li")).toHaveText(["Prepare", "Download", "Verify", "Ready"]);
+    await expect(page.locator("#pipeline-steps [aria-current=step]")).toHaveText("Prepare");
     await expect(cancel).toBeVisible();
     await expect(cancel).toBeEnabled();
     const [response] = await Promise.all([

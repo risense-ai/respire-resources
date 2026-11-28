@@ -100,9 +100,14 @@ body[data-page=quickpanel] main { max-width: 52rem; }
   .mirror-controls { min-height: 3rem; }
   #custom-mirror { min-width: 16rem; }
   #custom-mirror[hidden] { display: flex !important; visibility: hidden; }
-  article #results, #spaces, #suggestions, #audit { max-height: 23rem; overflow-y: auto; }
-  #spaces { height: 14rem; }
-  body[data-page=workspace] #results { height: 23rem; overflow: auto; margin-bottom: .75rem; }
+  :where(body:not([data-page=models]):not([data-page=wizard])) article > #results, #suggestions, #audit { height: 16rem; overflow-y: auto; }
+  #spaces { height: 14rem; overflow-y: auto; }
+  body[data-page=workspace] article > #results { height: 23rem; margin-bottom: .75rem; }
+  .model-grid { height: 5.5rem; overflow-y: auto; }
+  .setup-card #results { height: 2.4rem; overflow-y: auto; }
+}
+@media (48.01rem <= width <= 58rem) {
+  .model-grid { height: 11.6rem; }
 }
 @media (max-width: 58rem) {
   .model-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }

@@ -133,9 +133,10 @@ test("Models opens an older catalog with missing or empty variants and a retired
       const response = await h.call(method,path,body,headers);
       if (!path.startsWith("/v1/models/catalog?")) return response;
       const {models} = response.json();
-      delete models[0].variants;
-      delete models[0].default_variant;
+      const {id,display_name,engines} = models[0];
+      models[0] = {id,display_name,engines};
       models[1].variants = [];
+      models[1].max_tokens = "unknown";
       models[2].legacy = true;
       return {...response,json:()=>({models,active_model_id:"retired"})};
     }};
@@ -143,6 +144,9 @@ test("Models opens an older catalog with missing or empty variants and a retired
     assert.equal(view.el("active-model").textContent,"retired");
     assert.equal(view.el("legacy-active").hidden,false);
     assert.doesNotMatch(view.el("results").innerHTML,/BGE-M3/);
+    assert.match(view.el("results").innerHTML,/<small>Legacy model<\/small>/);
+    assert.match(view.el("results").innerHTML,/<small>384 dims<\/small>/);
+    assert.doesNotMatch(view.el("results").innerHTML,/NaN|undefined|unknown/);
     assert.match(view.el("variants").innerHTML,/data-id="default".*Installed/);
     assert.doesNotMatch(view.el("variants").innerHTML,/NaN/);
   } finally { h.close(); }

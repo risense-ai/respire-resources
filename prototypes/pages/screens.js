@@ -32,7 +32,13 @@ async function modelScreen(health,{el,notice,run,api,bind,result,stream,scope}) 
   const selection = () => ({model_id:modelID,variant:variantID,engine:el("engine").value});
   const card = (id,label,detail,selected) => `<button class="secondary" data-id="${html(id)}" aria-pressed="${selected}"><strong>${html(label)}</strong><small>${html(detail)}</small></button>`;
   function draw() {
-    result(families.map(model=>card(model.id,model.display_name,`${model.dimensions} dims / ${model.max_tokens.toLocaleString("en-US")} tokens`,model.id === modelID)).join(""));
+    result(families.map(model=>{
+      const specs = [
+        Number.isFinite(model.dimensions) ? `${model.dimensions} dims` : null,
+        Number.isFinite(model.max_tokens) ? `${model.max_tokens.toLocaleString("en-US")} tokens` : null,
+      ].filter(Boolean).join(" / ");
+      return card(model.id,model.display_name,specs || "Legacy model",model.id === modelID);
+    }).join(""));
     const variants = selectedModel()?.variants ?? [];
     el("variants").innerHTML = variants.map(variant=>{
       const state = variant.active ? "Active" : variant.installed ? "Installed" : "Available";
@@ -97,7 +103,11 @@ async function modelScreen(health,{el,notice,run,api,bind,result,stream,scope}) 
         const entry = `${status.kind.replaceAll("_"," ")} / ${status.state} / ${status.progress_percent}%`;
         el("op-progress").value = status.progress_percent;
         const stage = Math.floor(status.progress_percent / 25);
-        el("pipeline-steps").innerHTML = ["Verify","Probe","Shadow Index","Switch"].map((label,index)=>
+        const switching = status.kind === "model_switch";
+        const stages = switching ? ["Verify","Probe","Shadow Index","Switch"] : ["Prepare","Download","Verify","Ready"];
+        const steps = el("pipeline-steps");
+        steps.setAttribute("aria-label",switching ? "Shadow-switch pipeline" : "Download pipeline");
+        steps.innerHTML = stages.map((label,index)=>
           `<li${status.state === "running" && index === stage ? ' aria-current="step"' : ""}>${label}</li>`).join("");
         el("op-state").textContent = entry;
         el("cancel").disabled = status.state !== "running";
