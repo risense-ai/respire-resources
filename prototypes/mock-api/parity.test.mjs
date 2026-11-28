@@ -14,7 +14,9 @@ const cases = [
   ["POST /v1/organize/deepen/plan",200,{}], ["POST /v1/organize/deepen/apply",202,{plan_id:"plan-studio"}],
   ["POST /v1/organize/split",202,{memory_id:"note-1"}], ["GET /v1/organize/suggestions",200],
   ["GET /v1/models/catalog",200], ["GET /v1/models/active-assets",200],
-  ["POST /v1/models/switch",202,{model_id:"archive-small"}], ["POST /v1/models/downloads",202,{model_id:"atlas-base"}],
+  ["POST /v1/models/switch",202,{model_id:"m3"}], ["POST /v1/models/downloads",202,{model_id:"granite-97m-r2"}],
+  ["POST /v1/models/probe",200,{model_id:"granite-311m-r2",variant:"quint8_avx2",engine:"cpu"}],
+  ["POST /v1/models/delete",200,{model_id:"bge-base-zh-v1.5",variant:"quantized"}],
   ["GET /v1/operations/{operationId}",200], ["DELETE /v1/operations/{operationId}",202],
   ["GET /v1/operations/{operationId}/events",200], ["GET /v1/spaces",200], ["POST /v1/spaces",201,{name:"New space"}],
   ["GET /v1/spaces/{spaceId}",200], ["PATCH /v1/spaces/{spaceId}",200,{name:"Renamed archive"}],
@@ -55,9 +57,9 @@ function check(key,response) {
     if (response.status >= 400) assert.equal(data.status,response.status);
   }
 }
-test("canonical parity is exactly 44 methods with no missing or extra templates",()=>{
-  assert.equal(methods.size,44);
-  assert.equal(cases.length,44);
+test("canonical parity is exactly 46 methods with no missing or extra templates",()=>{
+  assert.equal(methods.size,46);
+  assert.equal(cases.length,46);
   assert.deepEqual(cases.map(c=>c[0]).sort(),[...methods.keys()].sort());
   assert.throws(()=>validate({items:[{id:"bad"}]},schemas.AccessGrantListResponse));
   assert.throws(()=>validate({event:"unknown",data:{}},schemas.OperationEvent));
@@ -70,7 +72,7 @@ for (const [key,expected,input] of cases) test(key + " maps success and RFC Prob
     const url = path + "?scenario=multi-account";
     let body = input, headers = local;
     if (template === "/v1/organize/deepen/apply") assert.equal((await h.call("POST","/v1/organize/deepen/plan?scenario=multi-account",{})).status,200);
-    if (template.includes("{operationId}")) assert.equal((await h.call("POST","/v1/models/downloads?scenario=multi-account",{model_id:"atlas-base"})).status,202);
+    if (template.includes("{operationId}")) assert.equal((await h.call("POST","/v1/models/downloads?scenario=multi-account",{model_id:"granite-97m-r2"})).status,202);
     if (template === "/v1/backups/import") {
       body = (await h.call("GET","/v1/backups/export?scenario=multi-account")).bytes;
       headers = {...local,"content-type":"application/octet-stream"};
@@ -96,7 +98,7 @@ test("typed SSE covers completed, rollback failure, cancellation, and terminal r
   for (const [scenario,cancel,terminal] of [["rich-1k",false,"completed"],["switch-rollback-error",false,"failed"],["rich-1k",true,"cancelled"]]) {
     const h = harness();
     try {
-      const op = (await h.call("POST","/v1/models/switch?scenario="+scenario,{model_id:"archive-small"})).json();
+      const op = (await h.call("POST","/v1/models/switch?scenario="+scenario,{model_id:"m3"})).json();
       const base = "/v1/operations/"+op.operation_id;
       if (cancel) await h.call("DELETE",base+"?scenario="+scenario);
       const response = await h.call("GET",base+"/events?scenario="+scenario);
@@ -107,7 +109,7 @@ test("typed SSE covers completed, rollback failure, cancellation, and terminal r
       assert.deepEqual(final,(await h.call("GET",base+"?scenario="+scenario)).json());
       const replay = await h.call("GET",base+"/events?scenario="+scenario);
       assert.equal(replay.text,frames.at(-1)+"\n\n");
-      if (terminal === "failed") assert.equal((await h.call("GET","/v1/models/catalog?scenario="+scenario)).json().active_model_id,"field-mini");
+      if (terminal === "failed") assert.equal((await h.call("GET","/v1/models/catalog?scenario="+scenario)).json().active_model_id,"granite-311m-r2");
     } finally { h.close(); }
   }
 });
@@ -124,7 +126,12 @@ test("media, JSON, missing resources and invalid input use contract ProblemDetai
       ["GET /v1/memories/{memoryId}","/v1/memories/missing",undefined,404,local],
       ["GET /v1/spaces/{spaceId}/members","/v1/spaces/missing/members",undefined,404,local],
       ["GET /v1/operations/{operationId}/events","/v1/operations/missing/events",undefined,404,local],
-      ["POST /v1/models/downloads","/v1/models/downloads",{model_id:"unknown"},400,local]
+      ["POST /v1/models/downloads","/v1/models/downloads",{model_id:"unknown"},400,local],
+      ["PATCH /v1/host/config","/v1/host/config",{model_mirror:"not-a-mirror"},400,local],
+      ["POST /v1/models/probe","/v1/models/probe",{model_id:"granite-311m-r2",variant:"missing"},400,local],
+      ["POST /v1/models/probe","/v1/models/probe",{model_id:"granite-97m-r2"},404,local],
+      ["POST /v1/models/delete","/v1/models/delete",{model_id:"granite-311m-r2",variant:"quint8_avx2"},409,local],
+      ["POST /v1/models/delete","/v1/models/delete",{model_id:"granite-97m-r2"},404,local]
     ]) {
       const response = await h.call(key.split(" ")[0],url,body,headers);
       assert.equal(response.status,status,response.text); check(key,response);

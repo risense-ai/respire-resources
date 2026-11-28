@@ -6,7 +6,7 @@
     "downloadModel"
   ],
   "mockInputs": {
-    "downloadModel": "atlas-base"
+    "downloadModel": "granite-97m-r2"
   },
   "steps": [
     {

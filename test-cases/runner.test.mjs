@@ -154,7 +154,7 @@ test("explicit verification rejects missing required suites while optional disco
     await assert.rejects(run(file, "--verify"), error => error.code === 1 && /^SKIP /m.test(error.stdout));
   }
   const {stdout} = await run("./runner.mjs", "--mock", "--verify");
-  assert.match(stdout, /SUMMARY passed=5 skipped=2 failures=0 preflight=false/);
+  assert.match(stdout, /SUMMARY passed=6 skipped=2 failures=0 preflight=false/);
   await assert.rejects(run("./cli-e2e/smoke.mjs", "--verify", "--preflight"), /Verification cannot use preflight/);
 });
 

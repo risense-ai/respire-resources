@@ -6,7 +6,7 @@
     "rollbackModel"
   ],
   "mockInputs": {
-    "rollbackModel": "archive-small"
+    "rollbackModel": "m3"
   },
   "steps": [
     {

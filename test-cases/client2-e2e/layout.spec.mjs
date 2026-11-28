@@ -39,7 +39,7 @@ const loaded = {
   recall: ["#results details", null], quickpanel: ["#results details", null],
   diary: ["#results small", "Saved journal entry"],
   organize: ["#results", "Preview the proposed moves"],
-  models: ["#results .row .pill", "Active"], storage: ["#results .row .pill", "Active"],
+  models: ["#active-model", "granite-311m-r2"], storage: ["#results .row .pill", "Active"],
   "session-import": ["#results input:checked", null], stats: ["#results meter", null],
   accounts: ["#spaces .row", null], grants: ["#results", "Enable the synthetic owner session"],
   "space-members": ["#results .row", null], injection: ["#results", ".github/copilot-instructions.md"],
@@ -199,7 +199,7 @@ test("MOCK RENDER model progress reconciles after SSE cancellation", async ({pag
     expect(response.status()).toBe(202);
     expect(await response.json()).toMatchObject({operation_id: "op-1", state: "cancelled"});
     await expect(state).toHaveText("model download / cancelled / 0%");
-    await expect(page.getByRole("status")).toContainText(/cancelled/i);
+    await expect(page.locator("#notice")).toContainText(/cancelled/i);
     await expect(cancel).toBeDisabled();
     await expect(page.locator("#notice[data-error]")).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -211,10 +211,12 @@ test("MOCK RENDER model progress reconciles after SSE cancellation", async ({pag
 test("MOCK RENDER model selection reconciles after SSE completion", async ({page}, info) => {
   test.skip(Boolean(compiled), "Gallery controls belong to Mock Render");
   const errors = await open(page, "models", info.project.name, "rich-1k");
-  const archive = page.locator("#results .row").filter({hasText: "Archive Small"});
-  await archive.getByRole("button", {name: "Activate"}).click();
-  await expect(page.getByRole("status")).toContainText("Operation completed.");
-  await expect(archive.locator(".pill")).toHaveText("Active");
+  await page.locator("#results").getByRole("button", {name: /BGE-M3/}).click();
+  await page.locator("#variants [data-id=q4f16]").click();
+  await page.getByRole("button", {name: "Enable", exact: true}).click();
+  await expect(page.locator("#notice")).toContainText("Operation completed.");
+  await expect(page.locator("#active-model")).toHaveText("m3 \u00b7 q4f16 \u00b7 cpu");
+  await expect(page.locator("#variants [data-id=q4f16]")).toContainText("Active");
   await expect(page.locator("#notice[data-error]")).toHaveCount(0);
   expect(errors).toEqual([]);
 });

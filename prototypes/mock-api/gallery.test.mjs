@@ -282,7 +282,12 @@ test("HTTP page DOM replaces stale selections, caches and late responses on scop
       await view.settled();
       assert.match(view.el("results").innerHTML,/No active space/);
       assert.equal(view.el("notice").getAttribute("data-error"),undefined);
-      assert.deepEqual(view.requests.slice(start).map(([,path])=>path),["/preview/scope","/v1/health"]);
+      const expected = ["/preview/scope","/v1/health"];
+      if (view === overview) {
+        expected.push("/v1/models/catalog");
+        assert.match(view.el("model-status").textContent,/granite-311m-r2.*quint8_avx2.*No active space/);
+      }
+      assert.deepEqual(view.requests.slice(start).map(([,path])=>path),expected);
     }
     assert.equal(stats.el("authorize").disabled,true);
     assert.equal(members.el("action").disabled,true);
